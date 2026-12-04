@@ -1,0 +1,303 @@
+import html
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
+    QLabel, QPushButton, QFrame, QListWidget, QListWidgetItem,
+    QTextBrowser, QProgressBar
+)
+
+from ui.audio_settings import AudioSettingsDialog
+from core.voice_controller import VoiceSession
+
+
+class StatusCard(QFrame):
+    def __init__(self, title, status="آماده", color="#35C98A"):
+        super().__init__()
+        self.setObjectName("statusCard")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(7)
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName("mutedText")
+        self.status_label = QLabel(status)
+        self.status_label.setObjectName("statusValue")
+        self.set_status(status, color)
+        layout.addWidget(self.title_label)
+        layout.addWidget(self.status_label)
+
+    def set_status(self, status, color="#35C98A"):
+        self.status_label.setText(status)
+        self.status_label.setStyleSheet(f"color: {color}; font-weight: 600;")
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("دستیار صوتی فارسی")
+        self.resize(1440, 900)
+        self.setMinimumSize(1100, 700)
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.session = None
+        self.is_conversation_active = False
+        self._build_ui()
+        self._load_theme()
+
+    def _build_ui(self):
+        root = QWidget()
+        root.setObjectName("root")
+        self.setCentralWidget(root)
+        main_layout = QVBoxLayout(root)
+        main_layout.setContentsMargins(24, 20, 24, 18)
+        main_layout.setSpacing(18)
+        main_layout.addWidget(self._build_header())
+        main_layout.addWidget(self._build_status_row())
+        content = QHBoxLayout()
+        content.setSpacing(18)
+        content.addWidget(self._build_conversation_panel(), 3)
+        content.addWidget(self._build_history_panel(), 1)
+        main_layout.addLayout(content, 1)
+        main_layout.addWidget(self._build_footer())
+
+    def _build_header(self):
+        header = QFrame()
+        header.setObjectName("header")
+        layout = QHBoxLayout(header)
+        layout.setContentsMargins(20, 14, 20, 14)
+        brand = QVBoxLayout()
+        title = QLabel("دستیار صوتی هوشمند")
+        title.setObjectName("pageTitle")
+        subtitle = QLabel("گفت‌وگوی آفلاین فارسی")
+        subtitle.setObjectName("mutedText")
+        brand.addWidget(title)
+        brand.addWidget(subtitle)
+        self.ready_badge = QLabel("●  آماده به کار")
+        self.ready_badge.setObjectName("readyBadge")
+        self.settings_button = QPushButton("⚙  تنظیمات صوتی")
+        self.settings_button.setObjectName("settingsButton")
+        self.settings_button.clicked.connect(self._open_audio_settings)
+        layout.addLayout(brand)
+        layout.addStretch()
+        layout.addWidget(self.settings_button)
+        layout.addWidget(self.ready_badge)
+        return header
+
+    def _build_status_row(self):
+        container = QWidget()
+        layout = QGridLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        self.asr_card = StatusCard("تشخیص گفتار (ASR)", "متوقف", "#91A0B5")
+        self.llm_card = StatusCard("مدل هوشمند (LLM)", "متوقف", "#91A0B5")
+        self.tts_card = StatusCard("تولید صدا (TTS)", "متوقف", "#91A0B5")
+        self.audio_card = StatusCard("ورودی و خروجی صوت", "متوقف", "#91A0B5")
+        layout.addWidget(self.asr_card, 0, 0)
+        layout.addWidget(self.llm_card, 0, 1)
+        layout.addWidget(self.tts_card, 0, 2)
+        layout.addWidget(self.audio_card, 0, 3)
+        return container
+
+    def _build_conversation_panel(self):
+        panel = QFrame()
+        panel.setObjectName("panel")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(22, 20, 22, 20)
+        layout.setSpacing(16)
+        top = QHBoxLayout()
+        title = QLabel("گفت‌وگوی جاری")
+        title.setObjectName("sectionTitle")
+        self.conversation_state = QLabel("هنوز مکالمه‌ای شروع نشده است")
+        self.conversation_state.setObjectName("mutedText")
+        top.addWidget(title)
+        top.addStretch()
+        top.addWidget(self.conversation_state)
+        layout.addLayout(top)
+        self.transcript = QTextBrowser()
+        self.transcript.setObjectName("transcript")
+        self.transcript.setOpenExternalLinks(False)
+        self.transcript.setHtml(
+            '<div style="text-align:center; padding:55px 20px;">'
+            '<div style="font-size:28px; color:#E7ECF5;">به دستیار صوتی خوش آمدید</div>'
+            '<p style="font-size:15px; color:#8996AA; margin-top:16px;">'
+            'برای شروع مکالمه، دکمه شروع را انتخاب کنید.</p></div>'
+        )
+        layout.addWidget(self.transcript, 1)
+        audio_box = QFrame()
+        audio_box.setObjectName("audioBox")
+        audio_layout = QVBoxLayout(audio_box)
+        audio_layout.setContentsMargins(18, 14, 18, 14)
+        audio_layout.setSpacing(10)
+        audio_title = QLabel("وضعیت دریافت و پخش صوت")
+        audio_title.setObjectName("mutedText")
+        self.audio_state = QLabel("در انتظار شروع مکالمه")
+        self.audio_state.setObjectName("audioState")
+        self.audio_meter = QProgressBar()
+        self.audio_meter.setObjectName("audioMeter")
+        self.audio_meter.setRange(0, 100)
+        self.audio_meter.setValue(0)
+        self.audio_meter.setTextVisible(False)
+        self.audio_meter.setFixedHeight(8)
+        audio_layout.addWidget(audio_title)
+        audio_layout.addWidget(self.audio_state)
+        audio_layout.addWidget(self.audio_meter)
+        layout.addWidget(audio_box)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(12)
+        self.start_button = QPushButton("▶  شروع مکالمه")
+        self.start_button.setObjectName("primaryButton")
+        self.start_button.setMinimumHeight(48)
+        self.start_button.clicked.connect(self._start_conversation)
+        self.end_button = QPushButton("■  پایان مکالمه")
+        self.end_button.setObjectName("dangerButton")
+        self.end_button.setMinimumHeight(48)
+        self.end_button.setEnabled(False)
+        self.end_button.clicked.connect(self._end_conversation)
+        buttons.addWidget(self.start_button)
+        buttons.addWidget(self.end_button)
+        layout.addLayout(buttons)
+        return panel
+
+    def _build_history_panel(self):
+        panel = QFrame()
+        panel.setObjectName("panel")
+        panel.setMinimumWidth(250)
+        panel.setMaximumWidth(360)
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(18, 20, 18, 20)
+        layout.setSpacing(14)
+        title = QLabel("مکالمات اخیر")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+        description = QLabel("فهرست مکالمات")
+        description.setObjectName("mutedText")
+        layout.addWidget(description)
+        self.history_list = QListWidget()
+        self.history_list.setObjectName("historyList")
+        layout.addWidget(self.history_list, 1)
+        self.history_note = QLabel("ذخیره دائمی و بازیابی مکالمات در مرحله بعد افزوده می‌شود.")
+        self.history_note.setObjectName("smallNote")
+        self.history_note.setWordWrap(True)
+        layout.addWidget(self.history_note)
+        return panel
+
+    def _build_footer(self):
+        footer = QFrame()
+        footer.setObjectName("footer")
+        layout = QHBoxLayout(footer)
+        layout.setContentsMargins(12, 8, 12, 8)
+        self.footer_status = QLabel("وضعیت برنامه: آماده")
+        self.footer_status.setObjectName("mutedText")
+        version = QLabel("نسخه رابط کاربری: 0.2")
+        version.setObjectName("mutedText")
+        layout.addWidget(self.footer_status)
+        layout.addStretch()
+        layout.addWidget(version)
+        return footer
+
+    def _append_message(self, speaker, message, color):
+        safe = html.escape(message).replace("\n", "<br>")
+        self.transcript.append(
+            f'<div style="margin:12px 4px; padding:12px 15px; '
+            f'background:#17263A; border:1px solid #344B68; border-radius:9px;">'
+            f'<div style="color:{color}; font-weight:700; margin-bottom:6px;">{speaker}</div>'
+            f'<div style="color:#E8EEF7; line-height:1.7;">{safe}</div></div>'
+        )
+        self.transcript.verticalScrollBar().setValue(
+            self.transcript.verticalScrollBar().maximum()
+        )
+
+    def _open_audio_settings(self):
+        if self.is_conversation_active:
+            self.conversation_state.setText("برای آزمایش تجهیزات، ابتدا مکالمه را پایان دهید.")
+            return
+        AudioSettingsDialog(self).exec()
+
+    def _start_conversation(self):
+        if self.session is not None and self.session.isRunning():
+            return
+        self.transcript.clear()
+        self._append_message("سیستم", "در حال راه‌اندازی سرویس‌های صوتی...", "#60A5FA")
+        self.is_conversation_active = True
+        self.start_button.setEnabled(False)
+        self.end_button.setEnabled(True)
+        self.settings_button.setEnabled(False)
+        self.ready_badge.setText("●  در حال اتصال")
+        self.ready_badge.setStyleSheet("color:#F5B942;")
+        self.footer_status.setText("وضعیت برنامه: در حال راه‌اندازی")
+        self.session = VoiceSession(self)
+        self.session.status_changed.connect(self._on_status)
+        self.session.service_changed.connect(self._on_service_status)
+        self.session.transcript_received.connect(self._on_transcript)
+        self.session.answer_received.connect(self._on_answer)
+        self.session.level_changed.connect(self.audio_meter.setValue)
+        self.session.session_error.connect(self._on_error)
+        self.session.session_finished.connect(self._on_session_finished)
+        self.session.start()
+
+    def _on_status(self, message):
+        self.audio_state.setText(message)
+        self.conversation_state.setText(message)
+        self.footer_status.setText(f"وضعیت برنامه: {message}")
+
+    def _on_service_status(self, service, status, tone):
+        cards = {
+            "ASR": self.asr_card,
+            "LLM": self.llm_card,
+            "TTS": self.tts_card,
+            "AUDIO": self.audio_card,
+        }
+        colors = {
+            "success": "#35C98A",
+            "muted": "#91A0B5",
+            "warning": "#F5B942",
+            "error": "#F06A75",
+        }
+        if service in cards:
+            cards[service].set_status(status, colors.get(tone, "#E8EEF7"))
+
+    def _on_transcript(self, text):
+        self._append_message("شما", text, "#60A5FA")
+
+    def _on_answer(self, text):
+        self._append_message("دستیار", text, "#35C98A")
+
+    def _on_error(self, message):
+        self._append_message("خطا", message.splitlines()[0], "#F06A75")
+        self.audio_state.setText("خطا در اجرای سرویس‌ها؛ جزئیات در کنسول")
+        self.footer_status.setText("وضعیت برنامه: خطا")
+        print(message)
+
+    def _on_session_finished(self):
+        self.is_conversation_active = False
+        self.start_button.setEnabled(True)
+        self.end_button.setEnabled(False)
+        self.settings_button.setEnabled(True)
+        self.ready_badge.setText("●  آماده به کار")
+        self.ready_badge.setStyleSheet("color:#35C98A;")
+        self.audio_meter.setValue(0)
+        if self.session and self.session.isRunning():
+            self.session.wait(1000)
+        self.session = None
+        self.conversation_state.setText("مکالمه پایان یافت")
+        self.audio_state.setText("در انتظار شروع مکالمه")
+        self.footer_status.setText("وضعیت برنامه: آماده")
+
+    def _end_conversation(self):
+        if self.session is not None:
+            self.audio_state.setText("در حال توقف مکالمه...")
+            self.end_button.setEnabled(False)
+            self.session.stop()
+
+    def closeEvent(self, event):
+        if self.session is not None and self.session.isRunning():
+            self.session.stop()
+            self.session.wait(5000)
+        event.accept()
+
+    def _load_theme(self):
+        theme_path = Path(__file__).parent / "styles" / "dark_theme.qss"
+        if theme_path.exists():
+            self.setStyleSheet(theme_path.read_text(encoding="utf-8"))
+        self.setFont(QFont("Segoe UI", 10))
