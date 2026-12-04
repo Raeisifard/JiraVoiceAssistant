@@ -1,0 +1,61 @@
+# Python virtual environments
+.venv/
+.venv-*/
+venv/
+env/
+
+# Python generated files
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+credentials/
+
+# Model weights, caches and downloaded assets
+models/
+**/.cache/
+**/model/onnx/
+**/model/g2p/
+**/model/v2/*.safetensors
+**/model/v2/*.bin
+**/model/v2/*.onnx
+
+# Runtime data, recordings and generated speech
+data/
+recordings/
+transcripts/
+generated_audio/
+*.wav
+*.mp3
+*.flac
+*.ogg
+
+# Temporary and backup files
+*.bak
+*.bak.*
+*.tmp
+*.log
+
+# Editor and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local Git metadata of nested third-party repositories
+third_party/**/.git/
+scripts/backup_before_portability/
+scripts/*.bak
+scripts/*.bak.*
+**/model/v2/

@@ -1,0 +1,8 @@
+onnxruntime==1.32.0
+numpy==2.5.5
+scipy==1.18.1
+soundfile==0.14.0
+sentencepiece==0.2.3
+typer==0.29.3
+typing-extensions==4.16.0
+huggingface-hub==2.5.0
