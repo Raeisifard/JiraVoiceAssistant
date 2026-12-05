@@ -49,7 +49,7 @@ class AssistantModesTests(unittest.TestCase):
         self.assertIn("ورودی صوت: ON", handle_slash_command("/status", self.modes).response)
         unknown = handle_slash_command("/run powershell", self.modes)
         self.assertTrue(unknown.handled)
-        self.assertIn("Unknown command", unknown.response)
+        self.assertIn("فرمان شناخته‌شده نیست", unknown.response)
         self.assertTrue(self.modes.get("voice_input"))
 
     def test_non_command_text_is_not_consumed(self):
