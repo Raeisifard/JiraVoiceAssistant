@@ -46,7 +46,7 @@ class AssistantModesTests(unittest.TestCase):
 
     def test_help_status_and_unknown_commands_are_safe(self):
         self.assertIn("/voiceout", handle_slash_command("/help", self.modes).response)
-        self.assertIn("Voice input: ON", handle_slash_command("/status", self.modes).response)
+        self.assertIn("ورودی صوت: ON", handle_slash_command("/status", self.modes).response)
         unknown = handle_slash_command("/run powershell", self.modes)
         self.assertTrue(unknown.handled)
         self.assertIn("Unknown command", unknown.response)
