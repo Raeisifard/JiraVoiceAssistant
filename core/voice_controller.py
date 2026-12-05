@@ -1,4 +1,5 @@
 import json
+import queue
 import subprocess
 import threading
 import time
@@ -14,6 +15,7 @@ from scipy.signal import resample_poly
 from PySide6.QtCore import QThread, Signal
 
 from core.audio_devices import resolve_audio_device
+from core.assistant_modes import handle_slash_command
 
 BASE = Path(__file__).resolve().parent.parent
 SCRIPTS = BASE / "scripts"
@@ -45,10 +47,13 @@ class VoiceSession(QThread):
     level_changed = Signal(int)
     session_error = Signal(str)
     session_finished = Signal()
+    command_received = Signal(str)
 
-    def __init__(self, parent=None, context_messages=None):
+    def __init__(self, parent=None, context_messages=None, modes=None):
         super().__init__(parent)
         self._context_messages = list(context_messages or [])
+        self._modes = modes
+        self._text_queue = queue.Queue()
         self._context_sent = False
         self._stop_event = threading.Event()
         self._process_lock = threading.Lock()
@@ -60,6 +65,10 @@ class VoiceSession(QThread):
         self._volume = max(0.0, min(1.0, float(self._config.get("output_volume", 70)) / 100.0))
         self._sample_rate = 48000
         self._channels = 1
+
+    def submit_text(self, text):
+        if isinstance(text, str) and text.strip():
+            self._text_queue.put(text.strip())
 
     def stop(self):
         self._stop_event.set()
@@ -77,24 +86,29 @@ class VoiceSession(QThread):
                 except Exception:
                     pass
 
+    def _mode(self, key):
+        return self._modes.get(key) if self._modes is not None else True
+
     def _load_devices(self):
-        input_device, input_info = resolve_audio_device("input", self._config)
-        output_device, output_info = resolve_audio_device("output", self._config)
+        if self._mode("voice_input"):
+            input_device, input_info = resolve_audio_device("input", self._config)
+            if input_device is None:
+                raise RuntimeError(
+                    "The configured microphone is disconnected or unavailable. "
+                    "Reconnect it or select another input in Audio Settings."
+                )
+            self._input_device = input_device
+            self._sample_rate = int(input_info["default_samplerate"])
 
-        if input_device is None:
-            raise RuntimeError(
-                "The configured microphone is disconnected or unavailable. "
-                "Reconnect it or select another input in Audio Settings."
-            )
-        if output_device is None:
-            raise RuntimeError(
-                "The configured audio output is disconnected or unavailable. "
-                "Reconnect it or select another output in Audio Settings."
-            )
+        if self._mode("voice_output"):
+            output_device, _ = resolve_audio_device("output", self._config)
+            if output_device is None:
+                raise RuntimeError(
+                    "The configured audio output is disconnected or unavailable. "
+                    "Reconnect it or select another output in Audio Settings."
+                )
+            self._output_device = output_device
 
-        self._input_device = input_device
-        self._output_device = output_device
-        self._sample_rate = int(input_info["default_samplerate"])
         self.service_changed.emit("AUDIO", "آماده", "success")
 
     def _start_worker(self, name, executable, script):
@@ -164,7 +178,8 @@ class VoiceSession(QThread):
             stream.start()
             deadline = time.monotonic() + 10.0
             while time.monotonic() < deadline and not self._stop_event.wait(0.05):
-                pass
+                if not self._mode("voice_input") or not self._text_queue.empty():
+                    break
         finally:
             try:
                 stream.stop()
@@ -172,7 +187,7 @@ class VoiceSession(QThread):
             except Exception:
                 pass
 
-        if self._stop_event.is_set():
+        if self._stop_event.is_set() or not self._mode("voice_input") or not self._text_queue.empty():
             return None
         if not chunks:
             return None
@@ -216,28 +231,46 @@ class VoiceSession(QThread):
         try:
             self.status_changed.emit("در حال آماده‌سازی سرویس‌ها...")
             self._load_devices()
-            for name, executable, script in WORKER_SPECS:
+            required_workers = [("LLM", ASR_PYTHON, "gemma_worker.py")]
+            if self._mode("voice_input"):
+                required_workers.insert(0, ("ASR", ASR_PYTHON, "asr_worker.py"))
+            if self._mode("voice_output"):
+                required_workers.append(("TTS", TTS_PYTHON, "tts_worker.py"))
+
+            for name, executable, script in required_workers:
                 if self._stop_event.is_set():
                     return
                 self.status_changed.emit(f"در حال راه‌اندازی {name}...")
                 self._start_worker(name, executable, script)
 
-            self.status_changed.emit("آماده؛ برای صحبت کردن میکروفن فعال است.")
+            self.status_changed.emit("دستیار آماده دریافت ورودی است.")
             while not self._stop_event.is_set():
-                path = self._record_segment()
-                if self._stop_event.is_set():
-                    break
-                if path is None:
-                    continue
+                user_text = None
+                try:
+                    user_text = self._text_queue.get_nowait()
+                except queue.Empty:
+                    pass
 
-                self.status_changed.emit("در حال تشخیص گفتار...")
-                asr = self._request("ASR", {"audio_path": str(path)})
-                user_text = str(asr.get("text", "")).strip()
+                if user_text is None and self._mode("voice_input"):
+                    path = self._record_segment()
+                    if self._stop_event.is_set():
+                        break
+                    if path is not None:
+                        self.status_changed.emit("در حال تشخیص گفتار...")
+                        asr = self._request("ASR", {"audio_path": str(path)})
+                        user_text = str(asr.get("text", "")).strip()
+
                 if not user_text:
-                    self.status_changed.emit("گفتاری تشخیص داده نشد؛ دوباره صحبت کنید.")
+                    if not self._mode("voice_input"):
+                        self._stop_event.wait(0.1)
                     continue
 
                 self.transcript_received.emit(user_text)
+                command = handle_slash_command(user_text, self._modes) if self._modes else None
+                if command and command.handled:
+                    self.command_received.emit(command.response)
+                    continue
+
                 self.status_changed.emit("در حال تولید پاسخ...")
                 llm_payload = {"text": user_text}
                 if not self._context_sent:
@@ -250,17 +283,16 @@ class VoiceSession(QThread):
                     continue
                 self.answer_received.emit(answer)
 
-                if self._stop_event.is_set():
-                    break
+                if self._stop_event.is_set() or not self._mode("voice_output"):
+                    continue
                 self.status_changed.emit("در حال تبدیل پاسخ به گفتار...")
                 speech = self._request("TTS", {
                     "text": answer,
                     "pace": 1.0,
                     "mode": "split",
                 })
-                if self._stop_event.is_set():
-                    break
-                self._play_audio(speech["output_path"])
+                if not self._stop_event.is_set():
+                    self._play_audio(speech["output_path"])
 
         except Exception as exc:
             if not self._stop_event.is_set():
