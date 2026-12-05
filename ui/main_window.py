@@ -322,8 +322,9 @@ class MainWindow(QMainWindow):
             (not self.modes.get("voice_input") or self._audio_input_available)
             and (not self.modes.get("voice_output") or self._audio_output_available)
         )
+        has_input_mode = self.modes.get("text_input") or self.modes.get("voice_input")
         if not self.is_conversation_active:
-            self.start_button.setEnabled(required_devices_ready)
+            self.start_button.setEnabled(required_devices_ready and has_input_mode)
             if required_devices_ready:
                 self.footer_status.setText("وضعیت برنامه: آماده")
             else:
@@ -536,6 +537,7 @@ class MainWindow(QMainWindow):
         if self.current_conversation_id:
             self.store.end_conversation(self.current_conversation_id)
         self._refresh_history_list()
+        self._refresh_mode_status()
         self._refresh_audio_status()
 
     def _end_conversation(self):
