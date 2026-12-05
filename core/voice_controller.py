@@ -40,6 +40,7 @@ class VoiceSession(QThread):
     level_changed = Signal(int)
     session_error = Signal(str)
     session_finished = Signal()
+    command_text_received = Signal(str)
     command_received = Signal(str)
 
     def __init__(self, parent=None, context_messages=None, modes=None):
@@ -258,15 +259,16 @@ class VoiceSession(QThread):
                         self._stop_event.wait(0.1)
                     continue
 
-                self.transcript_received.emit(user_text)
                 command = handle_slash_command(user_text, self._modes) if self._modes else None
                 if command and command.handled:
+                    self.command_text_received.emit(user_text)
                     self.command_received.emit(command.response)
                     if command.command in MODE_KEYS:
                         self._stop_event.set()
                         break
                     continue
 
+                self.transcript_received.emit(user_text)
                 self.status_changed.emit("در حال تولید پاسخ...")
                 llm_payload = {"text": user_text}
                 if not self._context_sent:
