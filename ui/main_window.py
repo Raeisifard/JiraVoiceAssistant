@@ -377,6 +377,7 @@ class MainWindow(QMainWindow):
         self.session.level_changed.connect(self.audio_meter.setValue)
         self.session.session_error.connect(self._on_error)
         self.session.session_finished.connect(self._on_session_finished)
+        self.session.command_text_received.connect(self._on_command_text)
         self.session.command_received.connect(self._on_command_response)
         self.session.start()
 
@@ -403,12 +404,7 @@ class MainWindow(QMainWindow):
         if text.startswith("/"):
             result = handle_slash_command(text, self.modes)
             self._append_message("شما", text, "#60A5FA")
-            if self.current_conversation_id:
-                self.store.add_message(self.current_conversation_id, "user", text)
             self._append_message("سیستم", result.response, "#F5B942")
-            if self.current_conversation_id:
-                self.store.add_message(self.current_conversation_id, "assistant", result.response)
-            self._refresh_history_list()
             self._refresh_mode_status()
             self._refresh_audio_status()
             if result.command in {"textin", "voicein", "textout", "voiceout"} and self.is_conversation_active:
@@ -424,11 +420,11 @@ class MainWindow(QMainWindow):
             return
         self.session.submit_text(text)
 
+    def _on_command_text(self, text):
+        self._append_message("شما", text, "#60A5FA")
+
     def _on_command_response(self, response):
         self._append_message("سیستم", response, "#F5B942")
-        if self.current_conversation_id and response:
-            self.store.add_message(self.current_conversation_id, "assistant", response)
-        self._refresh_history_list()
         self._refresh_mode_status()
         self._refresh_audio_status()
 
