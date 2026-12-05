@@ -93,3 +93,12 @@ QCheckBox#modeCheck::indicator:checked {
 QCheckBox#modeCheck::indicator:hover {
     border-color: #60A5FA;
 }
+
+/* Compact hover-expandable audio equipment status */
+QFrame#audioEquipmentCard { background-color: #142033; border: 1px solid #405873; border-radius: 9px; }
+QFrame#audioEquipmentCard:hover { border-color: #60A5FA; background-color: #1A2B41; }
+QLabel#audioEquipmentSummary { color: #E8EEF7; font-weight: 700; padding: 2px 4px; }
+QLabel#audioEquipmentSummary[state="ready"] { color: #35C98A; }
+QLabel#audioEquipmentSummary[state="warning"] { color: #F5B942; }
+QFrame#audioEquipmentDetails { background-color: #111C2B; border: 1px solid #344B68; border-radius: 6px; }
+QFrame#audioEquipmentDetails QLabel { color: #C7D4E5; padding: 2px 4px; }

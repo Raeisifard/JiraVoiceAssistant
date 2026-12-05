@@ -8,7 +8,8 @@ import sounddevice as sd
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton,
-    QComboBox, QSlider, QProgressBar, QGroupBox, QMessageBox, QSizePolicy
+    QComboBox, QSlider, QProgressBar, QGroupBox, QMessageBox, QSizePolicy,
+    QTabWidget, QCheckBox, QWidget
 )
 
 BASE = Path(__file__).resolve().parent.parent
@@ -16,11 +17,14 @@ CONFIG_FILE = BASE / "data" / "settings" / "audio.json"
 
 
 class AudioSettingsDialog(QDialog):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, modes=None, on_modes_changed=None):
         super().__init__(parent)
-        self.setWindowTitle("تنظیمات صوتی و آزمایش هدست")
+        self.setWindowTitle("تنظیمات دستیار")
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.setFixedSize(620, 570)
+        self.setFixedSize(680, 620)
+        self.modes = modes
+        self.on_modes_changed = on_modes_changed
+        self.mode_checks = {}
 
         self.input_stream = None
         self.recorded_chunks = []
@@ -50,6 +54,14 @@ class AudioSettingsDialog(QDialog):
         subtitle = QLabel("انتخاب دستگاه‌ها و بررسی دریافت و پخش صدا")
         subtitle.setObjectName("muted")
         root.addWidget(subtitle)
+
+        self.tabs = QTabWidget()
+        self.audio_page = QWidget()
+        audio_layout = QVBoxLayout(self.audio_page)
+        audio_layout.setContentsMargins(8, 8, 8, 8)
+        audio_layout.setSpacing(8)
+        self.tabs.addTab(self.audio_page, "تنظیمات صوتی")
+        root.addWidget(self.tabs)
 
         # Input section: compact two-column controls.
         input_group = QGroupBox("ورودی صدا | میکروفون")
@@ -107,7 +119,7 @@ class AudioSettingsDialog(QDialog):
         mic_buttons.addWidget(self.mic_test_button, 3)
         mic_buttons.addWidget(self.play_recording_button, 2)
         grid.addLayout(mic_buttons, 5, 0, 1, 4)
-        root.addWidget(input_group)
+        audio_layout.addWidget(input_group)
 
         # Output section.
         output_group = QGroupBox("خروجی صدا | هدست")
@@ -145,12 +157,12 @@ class AudioSettingsDialog(QDialog):
         output_buttons.addWidget(self.test_output_button)
         output_buttons.addWidget(self.test_stereo_button)
         out_grid.addLayout(output_buttons, 3, 0, 1, 4)
-        root.addWidget(output_group)
+        audio_layout.addWidget(output_group)
 
         self.status_label = QLabel("وضعیت: آماده")
         self.status_label.setObjectName("status")
         self.status_label.setWordWrap(True)
-        root.addWidget(self.status_label)
+        audio_layout.addWidget(self.status_label)
 
         bottom = QHBoxLayout()
         refresh_button = QPushButton("بازخوانی دستگاه‌ها")
@@ -165,6 +177,7 @@ class AudioSettingsDialog(QDialog):
         bottom.addWidget(save_button)
         bottom.addWidget(close_button)
         root.addLayout(bottom)
+        self._build_modes_tab()
 
         self.setStyleSheet("""
             QDialog, QWidget {
@@ -252,6 +265,72 @@ class AudioSettingsDialog(QDialog):
                 border-radius: 7px;
             }
         """)
+
+    def _build_modes_tab(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(14)
+        heading = QLabel("کنترل حالت‌های دستیار")
+        heading.setObjectName("title")
+        layout.addWidget(heading)
+        description = QLabel(
+            "هر قابلیت مستقل از سایر قابلیت‌ها فعال یا غیرفعال می‌شود. "
+            "تغییرات بلافاصله در تنظیمات محلی ذخیره می‌شوند."
+        )
+        description.setObjectName("muted")
+        description.setWordWrap(True)
+        layout.addWidget(description)
+        mode_items = [
+            ("text_input", "ورودی متنی", "پذیرش پیام از کادر نوشتاری"),
+            ("voice_input", "ورودی صوتی", "دریافت گفتار از میکروفن"),
+            ("text_output", "خروجی متنی", "نمایش پاسخ دستیار در پنجره گفتگو"),
+            ("voice_output", "خروجی صوتی", "خواندن پاسخ دستیار با صدای مصنوعی"),
+        ]
+        for key, label, detail in mode_items:
+            row = QGroupBox()
+            row_layout = QVBoxLayout(row)
+            row_layout.setContentsMargins(12, 8, 12, 8)
+            checkbox = QCheckBox(label)
+            checkbox.setObjectName("modeCheck")
+            checkbox.setChecked(self.modes.get(key) if self.modes else False)
+            checkbox.setEnabled(self.modes is not None)
+            checkbox.toggled.connect(
+                lambda checked, mode_key=key: self._on_mode_toggled(mode_key, checked)
+            )
+            self.mode_checks[key] = checkbox
+            detail_label = QLabel(detail)
+            detail_label.setObjectName("muted")
+            row_layout.addWidget(checkbox)
+            row_layout.addWidget(detail_label)
+            layout.addWidget(row)
+        self.mode_status_label = QLabel("")
+        self.mode_status_label.setObjectName("status")
+        layout.addWidget(self.mode_status_label)
+        layout.addStretch(1)
+        self.tabs.addTab(page, "حالت‌های دستیار")
+        self._refresh_modes_tab()
+
+    def _on_mode_toggled(self, key, enabled):
+        if self.modes is None or self.modes.get(key) == bool(enabled):
+            return
+        self.modes.set(key, enabled)
+        self._refresh_modes_tab()
+        if callable(self.on_modes_changed):
+            self.on_modes_changed()
+
+    def _refresh_modes_tab(self):
+        if self.modes is None:
+            self.mode_status_label.setText("تنظیم حالت‌ها در دسترس نیست.")
+            return
+        for key, checkbox in self.mode_checks.items():
+            value = self.modes.get(key)
+            if checkbox.isChecked() != value:
+                checkbox.blockSignals(True)
+                checkbox.setChecked(value)
+                checkbox.blockSignals(False)
+        enabled_count = sum(self.modes.snapshot().values())
+        self.mode_status_label.setText(f"{enabled_count} مورد از ۴ قابلیت فعال است.")
 
     def _read_config(self):
         if not CONFIG_FILE.exists():

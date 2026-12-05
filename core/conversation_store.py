@@ -152,6 +152,55 @@ class ConversationStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def get_conversation(self, conversation_id):
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT c.id, c.title, c.created_at, c.updated_at, c.ended_at,
+                       COUNT(m.id) AS message_count
+                FROM conversations AS c
+                LEFT JOIN messages AS m ON m.conversation_id = c.id
+                WHERE c.id = ?
+                GROUP BY c.id
+                """,
+                (conversation_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def search_conversations(self, query, limit=200):
+        query = str(query or "").strip()
+        if not query:
+            return self.list_conversations(limit=limit)
+        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT c.id, c.title, c.created_at, c.updated_at, c.ended_at,
+                       COUNT(m.id) AS message_count
+                FROM conversations AS c
+                LEFT JOIN messages AS m ON m.conversation_id = c.id
+                WHERE c.title LIKE ? ESCAPE '\'
+                   OR EXISTS (
+                       SELECT 1 FROM messages AS matching
+                       WHERE matching.conversation_id = c.id
+                         AND matching.content LIKE ? ESCAPE '\'
+                   )
+                GROUP BY c.id
+                ORDER BY c.updated_at DESC
+                LIMIT ?
+                """,
+                (pattern, pattern, max(1, int(limit))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def delete_conversation(self, conversation_id):
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM conversations WHERE id = ?", (conversation_id,)
+            )
+        return cursor.rowcount > 0
+
     def get_messages(self, conversation_id):
         with self._connect() as connection:
             rows = connection.execute(
