@@ -3,6 +3,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
+from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QPushButton, QFrame, QListWidget, QListWidgetItem,
@@ -11,7 +12,7 @@ from PySide6.QtWidgets import (
 
 from ui.audio_settings import AudioSettingsDialog
 from core.voice_controller import VoiceSession
-from core.audio_devices import get_audio_device_status
+from core.audio_devices import get_audio_device_status, refresh_portaudio_devices
 
 
 class StatusCard(QFrame):
@@ -47,8 +48,15 @@ class MainWindow(QMainWindow):
         self._load_theme()
         self._audio_input_available = False
         self._audio_output_available = False
+        # Qt Multimedia receives native Windows endpoint hot-plug notifications.
+        # PortAudio is refreshed only after a notification and while no stream is open.
+        self.media_devices = QMediaDevices(self)
+        self.media_devices.audioInputsChanged.connect(self._on_audio_devices_changed)
+        self.media_devices.audioOutputsChanged.connect(self._on_audio_devices_changed)
+
+        # A low-frequency fallback refreshes the UI but is not relied on for hot-plug.
         self.audio_status_timer = QTimer(self)
-        self.audio_status_timer.setInterval(2000)
+        self.audio_status_timer.setInterval(10000)
         self.audio_status_timer.timeout.connect(self._refresh_audio_status)
         self.audio_status_timer.start()
         self._refresh_audio_status()
@@ -240,6 +248,19 @@ class MainWindow(QMainWindow):
                 "color:#F06A75; background:#3B2029; border:1px solid #713543; "
                 "border-radius:8px; padding:5px 8px; font-weight:600;"
             )
+
+    def _on_audio_devices_changed(self):
+        # Debounce the paired input/output notifications emitted by Windows.
+        QTimer.singleShot(500, self._apply_audio_device_change)
+
+    def _apply_audio_device_change(self):
+        if not self.is_conversation_active:
+            try:
+                # PortAudio caches its device table; reinitialize it after hot-plug.
+                refresh_portaudio_devices()
+            except Exception as exc:
+                print(f"Audio device refresh failed: {exc}")
+        self._refresh_audio_status()
 
     def _refresh_audio_status(self):
         status = get_audio_device_status()
