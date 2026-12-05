@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 from ui.audio_settings import AudioSettingsDialog
 from core.voice_controller import VoiceSession
 from core.audio_devices import get_audio_device_status, refresh_portaudio_devices
+from core.conversation_store import ConversationStore
 
 
 class StatusCard(QFrame):
@@ -44,6 +45,8 @@ class MainWindow(QMainWindow):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.session = None
         self.is_conversation_active = False
+        self.store = ConversationStore()
+        self.current_conversation_id = None
         self._build_ui()
         self._load_theme()
         self._audio_input_available = False
@@ -60,6 +63,7 @@ class MainWindow(QMainWindow):
         self.audio_status_timer.timeout.connect(self._refresh_audio_status)
         self.audio_status_timer.start()
         self._refresh_audio_status()
+        self._refresh_history_list()
 
     def _build_ui(self):
         root = QWidget()
@@ -198,10 +202,15 @@ class MainWindow(QMainWindow):
         description = QLabel("فهرست مکالمات")
         description.setObjectName("mutedText")
         layout.addWidget(description)
+        self.new_conversation_button = QPushButton("＋  مکالمه جدید")
+        self.new_conversation_button.setObjectName("settingsButton")
+        self.new_conversation_button.clicked.connect(self._new_conversation)
+        layout.addWidget(self.new_conversation_button)
         self.history_list = QListWidget()
         self.history_list.setObjectName("historyList")
+        self.history_list.itemClicked.connect(self._open_history_item)
         layout.addWidget(self.history_list, 1)
-        self.history_note = QLabel("ذخیره دائمی و بازیابی مکالمات در مرحله بعد افزوده می‌شود.")
+        self.history_note = QLabel("مکالمات به‌صورت محلی در پایگاه داده ذخیره می‌شوند.")
         self.history_note.setObjectName("smallNote")
         self.history_note.setWordWrap(True)
         layout.addWidget(self.history_note)
@@ -317,16 +326,26 @@ class MainWindow(QMainWindow):
                 "هدست را وصل کنید یا تنظیمات صوتی را بررسی کنید.", "#F06A75"
             )
             return
-        self.transcript.clear()
+        is_new_conversation = self.current_conversation_id is None
+        if is_new_conversation:
+            self.current_conversation_id = self.store.create_conversation()
+            self._refresh_history_list()
+        context_messages = self.store.get_recent_context(
+            self.current_conversation_id, limit=20
+        )
+        if is_new_conversation:
+            self.transcript.clear()
         self._append_message("سیستم", "در حال راه‌اندازی سرویس‌های صوتی...", "#60A5FA")
         self.is_conversation_active = True
+        self.new_conversation_button.setEnabled(False)
+        self.history_list.setEnabled(False)
         self.start_button.setEnabled(False)
         self.end_button.setEnabled(True)
         self.settings_button.setEnabled(False)
         self.ready_badge.setText("●  در حال اتصال")
         self.ready_badge.setStyleSheet("color:#F5B942;")
         self.footer_status.setText("وضعیت برنامه: در حال راه‌اندازی")
-        self.session = VoiceSession(self)
+        self.session = VoiceSession(self, context_messages=context_messages)
         self.session.status_changed.connect(self._on_status)
         self.session.service_changed.connect(self._on_service_status)
         self.session.transcript_received.connect(self._on_transcript)
@@ -359,9 +378,61 @@ class MainWindow(QMainWindow):
 
     def _on_transcript(self, text):
         self._append_message("شما", text, "#60A5FA")
+        if self.current_conversation_id:
+            self.store.add_message(self.current_conversation_id, "user", text)
+            self._refresh_history_list()
 
     def _on_answer(self, text):
         self._append_message("دستیار", text, "#35C98A")
+        if self.current_conversation_id:
+            self.store.add_message(self.current_conversation_id, "assistant", text)
+            self._refresh_history_list()
+
+    def _refresh_history_list(self):
+        if not hasattr(self, "history_list"):
+            return
+        self.history_list.clear()
+        for conversation in self.store.list_conversations():
+            stamp = conversation["updated_at"].replace("T", " ")[:16]
+            count = conversation["message_count"]
+            item = QListWidgetItem(
+                f'{conversation["title"]}\n{stamp}  |  {count} پیام'
+            )
+            item.setData(Qt.ItemDataRole.UserRole, conversation["id"])
+            item.setToolTip(conversation["title"])
+            self.history_list.addItem(item)
+            if conversation["id"] == self.current_conversation_id:
+                self.history_list.setCurrentItem(item)
+
+    def _new_conversation(self):
+        if self.is_conversation_active:
+            return
+        self.current_conversation_id = None
+        self.history_list.clearSelection()
+        self.transcript.clear()
+        self.transcript.setHtml(
+            '<div style="text-align:center; padding:55px 20px;">'
+            '<div style="font-size:28px; color:#E7ECF5;">مکالمه جدید</div>'
+            '<p style="font-size:15px; color:#8996AA; margin-top:16px;">'
+            'برای شروع، دکمه شروع مکالمه را انتخاب کنید.</p></div>'
+        )
+        self.conversation_state.setText("مکالمه جدید آماده شروع است")
+
+    def _open_history_item(self, item):
+        if self.is_conversation_active:
+            self.conversation_state.setText("برای بازکردن تاریخچه، ابتدا مکالمه جاری را پایان دهید.")
+            return
+        conversation_id = item.data(Qt.ItemDataRole.UserRole)
+        messages = self.store.get_messages(conversation_id)
+        self.current_conversation_id = conversation_id
+        self.transcript.clear()
+        for message in messages:
+            if message["role"] == "user":
+                self._append_message("شما", message["content"], "#60A5FA")
+            else:
+                self._append_message("دستیار", message["content"], "#35C98A")
+        self.conversation_state.setText("مکالمه ذخیره‌شده؛ برای ادامه، شروع مکالمه را بزنید.")
+        self.footer_status.setText("وضعیت برنامه: تاریخچه بازیابی شد")
 
     def _on_error(self, message):
         self._append_message("خطا", message.splitlines()[0], "#F06A75")
@@ -374,6 +445,8 @@ class MainWindow(QMainWindow):
         self.start_button.setEnabled(True)
         self.end_button.setEnabled(False)
         self.settings_button.setEnabled(True)
+        self.new_conversation_button.setEnabled(True)
+        self.history_list.setEnabled(True)
         self.ready_badge.setText("●  آماده به کار")
         self.ready_badge.setStyleSheet("color:#35C98A;")
         self.audio_meter.setValue(0)
@@ -383,6 +456,9 @@ class MainWindow(QMainWindow):
         self.conversation_state.setText("مکالمه پایان یافت")
         self.audio_state.setText("در انتظار شروع مکالمه")
         self.footer_status.setText("وضعیت برنامه: آماده")
+        if self.current_conversation_id:
+            self.store.end_conversation(self.current_conversation_id)
+        self._refresh_history_list()
         self._refresh_audio_status()
 
     def _end_conversation(self):

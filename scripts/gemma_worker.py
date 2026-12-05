@@ -30,8 +30,21 @@ def send(data):
     sys.stdout.write(json.dumps(data, ensure_ascii=True) + "\n")
     sys.stdout.flush()
 
-def chat_with_gemma(user_text):
+def chat_with_gemma(user_text, initial_history=None):
     global history
+
+    if initial_history is not None and not history:
+        if not isinstance(initial_history, list):
+            raise ValueError("history must be a list")
+        restored = []
+        for item in initial_history[-MAX_HISTORY_MESSAGES:]:
+            if not isinstance(item, dict):
+                continue
+            role = item.get("role")
+            content = item.get("content")
+            if role in ("user", "assistant") and isinstance(content, str) and content.strip():
+                restored.append({"role": role, "content": content})
+        history = restored
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT}
@@ -136,7 +149,7 @@ def main():
             if not isinstance(user_text, str) or not user_text.strip():
                 raise ValueError("A non-empty text field is required")
 
-            result = chat_with_gemma(user_text.strip())
+            result = chat_with_gemma(user_text.strip(), request.get("history"))
             send(result)
 
         except urllib.error.HTTPError as exc:

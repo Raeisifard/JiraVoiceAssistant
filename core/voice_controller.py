@@ -46,8 +46,10 @@ class VoiceSession(QThread):
     session_error = Signal(str)
     session_finished = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, context_messages=None):
         super().__init__(parent)
+        self._context_messages = list(context_messages or [])
+        self._context_sent = False
         self._stop_event = threading.Event()
         self._process_lock = threading.Lock()
         self._workers = {}
@@ -237,7 +239,11 @@ class VoiceSession(QThread):
 
                 self.transcript_received.emit(user_text)
                 self.status_changed.emit("در حال تولید پاسخ...")
-                answer_result = self._request("LLM", {"text": user_text})
+                llm_payload = {"text": user_text}
+                if not self._context_sent:
+                    llm_payload["history"] = self._context_messages
+                    self._context_sent = True
+                answer_result = self._request("LLM", llm_payload)
                 answer = str(answer_result.get("text", "")).strip()
                 if not answer:
                     self.status_changed.emit("پاسخ متنی خالی دریافت شد.")
