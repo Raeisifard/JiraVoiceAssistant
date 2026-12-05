@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 import sounddevice as sd
+from PySide6.QtMultimedia import QMediaDevices
 
 BASE = Path(__file__).resolve().parent.parent
 CONFIG_FILE = BASE / "data" / "settings" / "audio.json"
@@ -80,26 +81,67 @@ def resolve_audio_device(kind, config=None):
     return resolved
 
 
+def _normalize_device_name(value):
+    """Normalize Windows endpoint descriptions for conservative name matching."""
+    return "".join(ch.casefold() for ch in str(value or "") if ch.isalnum())
+
+
+def _match_qt_device(saved_name, devices):
+    if not devices:
+        return None
+    if not saved_name:
+        return devices[0]
+
+    wanted = _normalize_device_name(saved_name)
+    if not wanted:
+        return None
+
+    exact = [device for device in devices
+             if _normalize_device_name(device.description()) == wanted]
+    if exact:
+        return exact[0]
+
+    partial = [
+        device for device in devices
+        if wanted in _normalize_device_name(device.description())
+        or _normalize_device_name(device.description()) in wanted
+    ]
+    return partial[0] if len(partial) == 1 else None
+
+
 def get_audio_device_status(config=None):
-    """Return independent input/output availability and the current device names."""
+    """Read live Windows audio endpoints through Qt, independent of PortAudio's cache."""
     try:
         config = read_audio_config() if config is None else config
-        devices = list(sd.query_devices())
-        hostapis = list(sd.query_hostapis())
-        defaults = tuple(sd.default.device)
-        result = {}
-        for kind in ("input", "output"):
-            resolved = resolve_device(kind, config, devices, hostapis, defaults)
-            result[kind] = {
-                "available": resolved is not None,
-                "name": resolved[1].get("name") if resolved else None,
-                "index": resolved[0] if resolved else None,
-            }
-        result["error"] = None
-        return result
+        inputs = list(QMediaDevices.audioInputs())
+        outputs = list(QMediaDevices.audioOutputs())
+
+        input_device = _match_qt_device(config.get("input_device_name"), inputs)
+        output_device = _match_qt_device(config.get("output_device_name"), outputs)
+
+        return {
+            "input": {
+                "available": input_device is not None,
+                "name": input_device.description() if input_device else None,
+                "id": bytes(input_device.id()).hex() if input_device else None,
+            },
+            "output": {
+                "available": output_device is not None,
+                "name": output_device.description() if output_device else None,
+                "id": bytes(output_device.id()).hex() if output_device else None,
+            },
+            "error": None,
+        }
     except Exception as exc:
         return {
-            "input": {"available": False, "name": None, "index": None},
-            "output": {"available": False, "name": None, "index": None},
+            "input": {"available": False, "name": None, "id": None},
+            "output": {"available": False, "name": None, "id": None},
             "error": str(exc),
         }
+
+
+def refresh_portaudio_devices():
+    """Reinitialize PortAudio after a hot-plug event; call only when no streams are open."""
+    sd._terminate()
+    sd._initialize()
+    return list(sd.query_devices())
