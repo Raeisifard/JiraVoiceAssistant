@@ -13,6 +13,8 @@ import soundfile as sf
 from scipy.signal import resample_poly
 from PySide6.QtCore import QThread, Signal
 
+from core.audio_devices import resolve_audio_device
+
 BASE = Path(__file__).resolve().parent.parent
 SCRIPTS = BASE / "scripts"
 AUDIO_DIR = BASE / "data" / "audio" / "conversations"
@@ -74,32 +76,22 @@ class VoiceSession(QThread):
                     pass
 
     def _load_devices(self):
-        devices = sd.query_devices()
-        if self._input_device is None:
-            default = sd.default.device[0]
-            self._input_device = int(default) if default is not None and int(default) >= 0 else None
-        if self._output_device is None:
-            default = sd.default.device[1]
-            self._output_device = int(default) if default is not None and int(default) >= 0 else None
+        input_device, input_info = resolve_audio_device("input", self._config)
+        output_device, output_info = resolve_audio_device("output", self._config)
 
-        if self._input_device is None:
-            candidates = [i for i, d in enumerate(devices) if int(d["max_input_channels"]) > 0]
-            self._input_device = candidates[0] if candidates else None
-        if self._output_device is None:
-            candidates = [i for i, d in enumerate(devices) if int(d["max_output_channels"]) > 0]
-            self._output_device = candidates[0] if candidates else None
+        if input_device is None:
+            raise RuntimeError(
+                "The configured microphone is disconnected or unavailable. "
+                "Reconnect it or select another input in Audio Settings."
+            )
+        if output_device is None:
+            raise RuntimeError(
+                "The configured audio output is disconnected or unavailable. "
+                "Reconnect it or select another output in Audio Settings."
+            )
 
-        if self._input_device is None:
-            raise RuntimeError("No microphone input device is available. Open Audio Settings.")
-        if self._output_device is None:
-            raise RuntimeError("No audio output device is available. Open Audio Settings.")
-
-        input_info = sd.query_devices(self._input_device)
-        output_info = sd.query_devices(self._output_device)
-        if int(input_info["max_input_channels"]) < 1:
-            raise RuntimeError("The selected input device is not an input device.")
-        if int(output_info["max_output_channels"]) < 1:
-            raise RuntimeError("The selected output device is not an output device.")
+        self._input_device = input_device
+        self._output_device = output_device
         self._sample_rate = int(input_info["default_samplerate"])
         self.service_changed.emit("AUDIO", "آماده", "success")
 
