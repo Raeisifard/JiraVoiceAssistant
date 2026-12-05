@@ -19,5 +19,5 @@ def serialize_conversation(store, conversation_id, format_name="json"):
         for message in messages:
             role = labels.get(message["role"], message["role"])
             lines.extend([f"{role}  |  {message['created_at']}", message["content"], "", "-" * 72, ""])
-        return "\\n".join(lines)
+        return "\n".join(lines)
     raise ValueError("Unsupported export format. Use 'txt' or 'json'.")
