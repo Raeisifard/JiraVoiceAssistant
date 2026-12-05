@@ -358,7 +358,7 @@ class MainWindow(QMainWindow):
         )
         if is_new_conversation:
             self.transcript.clear()
-        self._append_message("سیستم", "در حال راه‌اندازی سرویس‌های صوتی...", "#60A5FA")
+        self._append_message("سیستم", "در حال راه‌اندازی دستیار...", "#60A5FA")
         self.is_conversation_active = True
         self.new_conversation_button.setEnabled(False)
         self.history_list.setEnabled(False)
