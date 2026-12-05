@@ -7,13 +7,14 @@ from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QPushButton, QFrame, QListWidget, QListWidgetItem,
-    QTextBrowser, QProgressBar
+    QTextBrowser, QProgressBar, QLineEdit
 )
 
 from ui.audio_settings import AudioSettingsDialog
 from core.voice_controller import VoiceSession
 from core.audio_devices import get_audio_device_status, refresh_portaudio_devices
 from core.conversation_store import ConversationStore
+from core.assistant_modes import AssistantModes, handle_slash_command
 
 
 class StatusCard(QFrame):
@@ -46,6 +47,7 @@ class MainWindow(QMainWindow):
         self.session = None
         self.is_conversation_active = False
         self.store = ConversationStore()
+        self.modes = AssistantModes(self.store)
         self.current_conversation_id = None
         self._build_ui()
         self._load_theme()
@@ -186,6 +188,20 @@ class MainWindow(QMainWindow):
         buttons.addWidget(self.start_button)
         buttons.addWidget(self.end_button)
         layout.addLayout(buttons)
+
+        text_entry = QHBoxLayout()
+        self.text_input = QLineEdit()
+        self.text_input.setPlaceholderText("پیام خود را بنویسید یا فرمانی مانند /status وارد کنید...")
+        self.text_input.returnPressed.connect(self._submit_text)
+        self.send_text_button = QPushButton("ارسال")
+        self.send_text_button.clicked.connect(self._submit_text)
+        text_entry.addWidget(self.text_input, 1)
+        text_entry.addWidget(self.send_text_button)
+        layout.addLayout(text_entry)
+        self.mode_status = QLabel("")
+        self.mode_status.setObjectName("mutedText")
+        layout.addWidget(self.mode_status)
+        self._refresh_mode_status()
         return panel
 
     def _build_history_panel(self):
@@ -297,18 +313,22 @@ class MainWindow(QMainWindow):
             if not self._audio_output_available:
                 missing.append("خروجی صدا")
             self.headset_badge.setToolTip("دستگاه در دسترس نیست: " + " و ".join(missing))
-            if not self.is_conversation_active:
-                self.start_button.setEnabled(False)
-                self.audio_state.setText("برای شروع مکالمه، دستگاه صوتی را متصل یا انتخاب کنید.")
-                self.footer_status.setText("وضعیت برنامه: دستگاه صوتی در دسترس نیست")
         else:
             self.headset_badge.setToolTip(
                 f"ورودی: {input_info.get('name')} | خروجی: {output_info.get('name')}"
             )
-            if not self.is_conversation_active:
-                self.start_button.setEnabled(True)
-                if self.footer_status.text().endswith("دستگاه صوتی در دسترس نیست"):
-                    self.footer_status.setText("وضعیت برنامه: آماده")
+
+        required_devices_ready = (
+            (not self.modes.get("voice_input") or self._audio_input_available)
+            and (not self.modes.get("voice_output") or self._audio_output_available)
+        )
+        if not self.is_conversation_active:
+            self.start_button.setEnabled(required_devices_ready)
+            if required_devices_ready:
+                self.footer_status.setText("وضعیت برنامه: آماده")
+            else:
+                self.audio_state.setText("دستگاه صوتی موردنیاز در دسترس نیست.")
+                self.footer_status.setText("وضعیت برنامه: دستگاه صوتی در دسترس نیست")
 
     def _open_audio_settings(self):
         if self.is_conversation_active:
@@ -320,11 +340,14 @@ class MainWindow(QMainWindow):
         if self.session is not None and self.session.isRunning():
             return
         self._refresh_audio_status()
-        if not (self._audio_input_available and self._audio_output_available):
-            self._append_message(
-                "سیستم", "میکروفون یا خروجی صوتی انتخاب‌شده متصل نیست. "
-                "هدست را وصل کنید یا تنظیمات صوتی را بررسی کنید.", "#F06A75"
-            )
+        if not (self.modes.get("text_input") or self.modes.get("voice_input")):
+            self._append_message("سیستم", "هر دو ورودی متن و صوت غیرفعال هستند. ابتدا یکی را فعال کنید.", "#F06A75")
+            return
+        if self.modes.get("voice_input") and not self._audio_input_available:
+            self._append_message("سیستم", "میکروفون در دسترس نیست. ورودی صوتی را غیرفعال کنید یا دستگاه را بررسی کنید.", "#F06A75")
+            return
+        if self.modes.get("voice_output") and not self._audio_output_available:
+            self._append_message("سیستم", "خروجی صدا در دسترس نیست. خروجی صوتی را غیرفعال کنید یا دستگاه را بررسی کنید.", "#F06A75")
             return
         is_new_conversation = self.current_conversation_id is None
         if is_new_conversation:
@@ -345,7 +368,7 @@ class MainWindow(QMainWindow):
         self.ready_badge.setText("●  در حال اتصال")
         self.ready_badge.setStyleSheet("color:#F5B942;")
         self.footer_status.setText("وضعیت برنامه: در حال راه‌اندازی")
-        self.session = VoiceSession(self, context_messages=context_messages)
+        self.session = VoiceSession(self, context_messages=context_messages, modes=self.modes)
         self.session.status_changed.connect(self._on_status)
         self.session.service_changed.connect(self._on_service_status)
         self.session.transcript_received.connect(self._on_transcript)
@@ -353,7 +376,60 @@ class MainWindow(QMainWindow):
         self.session.level_changed.connect(self.audio_meter.setValue)
         self.session.session_error.connect(self._on_error)
         self.session.session_finished.connect(self._on_session_finished)
+        self.session.command_received.connect(self._on_command_response)
         self.session.start()
+
+    def _refresh_mode_status(self):
+        if not hasattr(self, "mode_status"):
+            return
+        labels = [
+            ("ورودی متن", "text_input"),
+            ("ورودی صوت", "voice_input"),
+            ("خروجی متن", "text_output"),
+            ("خروجی صوت", "voice_output"),
+        ]
+        self.mode_status.setText("حالت‌ها: " + " | ".join(
+            f"{label}: {'روشن' if self.modes.get(key) else 'خاموش'}"
+            for label, key in labels
+        ))
+
+    def _submit_text(self):
+        text = self.text_input.text().strip()
+        if not text:
+            return
+        self.text_input.clear()
+
+        if text.startswith("/"):
+            result = handle_slash_command(text, self.modes)
+            self._append_message("شما", text, "#60A5FA")
+            if self.current_conversation_id:
+                self.store.add_message(self.current_conversation_id, "user", text)
+            self._append_message("سیستم", result.response, "#F5B942")
+            if self.current_conversation_id:
+                self.store.add_message(self.current_conversation_id, "assistant", result.response)
+            self._refresh_history_list()
+            self._refresh_mode_status()
+            self._refresh_audio_status()
+            if result.command in {"textin", "voicein", "textout", "voiceout"} and self.is_conversation_active:
+                self._append_message("سیستم", "تنظیم حالت ذخیره شد؛ برای اعمال آن، مکالمه را پایان دهید و دوباره شروع کنید.", "#F5B942")
+                self._end_conversation()
+            return
+
+        if not self.modes.get("text_input"):
+            self._append_message("سیستم", "ورودی متنی غیرفعال است. برای فعال‌سازی /textin on را وارد کنید.", "#F06A75")
+            return
+        if self.session is None or not self.session.isRunning():
+            self._append_message("سیستم", "برای ارسال پیام، ابتدا دستیار را با دکمه شروع مکالمه راه‌اندازی کنید.", "#F5B942")
+            return
+        self.session.submit_text(text)
+
+    def _on_command_response(self, response):
+        self._append_message("سیستم", response, "#F5B942")
+        if self.current_conversation_id and response:
+            self.store.add_message(self.current_conversation_id, "assistant", response)
+        self._refresh_history_list()
+        self._refresh_mode_status()
+        self._refresh_audio_status()
 
     def _on_status(self, message):
         self.audio_state.setText(message)
@@ -383,7 +459,8 @@ class MainWindow(QMainWindow):
             self._refresh_history_list()
 
     def _on_answer(self, text):
-        self._append_message("دستیار", text, "#35C98A")
+        if self.modes.get("text_output"):
+            self._append_message("دستیار", text, "#35C98A")
         if self.current_conversation_id:
             self.store.add_message(self.current_conversation_id, "assistant", text)
             self._refresh_history_list()
