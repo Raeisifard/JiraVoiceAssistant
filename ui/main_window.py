@@ -1,7 +1,7 @@
 import html
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 
 from ui.audio_settings import AudioSettingsDialog
 from core.voice_controller import VoiceSession
+from core.audio_devices import get_audio_device_status
 
 
 class StatusCard(QFrame):
@@ -44,6 +45,13 @@ class MainWindow(QMainWindow):
         self.is_conversation_active = False
         self._build_ui()
         self._load_theme()
+        self._audio_input_available = False
+        self._audio_output_available = False
+        self.audio_status_timer = QTimer(self)
+        self.audio_status_timer.setInterval(2000)
+        self.audio_status_timer.timeout.connect(self._refresh_audio_status)
+        self.audio_status_timer.start()
+        self._refresh_audio_status()
 
     def _build_ui(self):
         root = QWidget()
@@ -75,11 +83,20 @@ class MainWindow(QMainWindow):
         brand.addWidget(subtitle)
         self.ready_badge = QLabel("●  آماده به کار")
         self.ready_badge.setObjectName("readyBadge")
+        self.headset_badge = QLabel("🎧 هدست: در حال بررسی")
+        self.headset_badge.setObjectName("deviceBadge")
+        self.mic_badge = QLabel("🎤 میکروفون: بررسی")
+        self.mic_badge.setObjectName("deviceBadge")
+        self.output_badge = QLabel("🔊 خروجی: بررسی")
+        self.output_badge.setObjectName("deviceBadge")
         self.settings_button = QPushButton("⚙  تنظیمات صوتی")
         self.settings_button.setObjectName("settingsButton")
         self.settings_button.clicked.connect(self._open_audio_settings)
         layout.addLayout(brand)
         layout.addStretch()
+        layout.addWidget(self.headset_badge)
+        layout.addWidget(self.mic_badge)
+        layout.addWidget(self.output_badge)
         layout.addWidget(self.settings_button)
         layout.addWidget(self.ready_badge)
         return header
@@ -208,6 +225,61 @@ class MainWindow(QMainWindow):
             self.transcript.verticalScrollBar().maximum()
         )
 
+    @staticmethod
+    def _set_device_badge(label, title, available, device_name=None):
+        if available:
+            detail = f" ({device_name})" if device_name else ""
+            label.setText(f"{title}: متصل{detail}")
+            label.setStyleSheet(
+                "color:#35C98A; background:#17372F; border:1px solid #28634F; "
+                "border-radius:8px; padding:5px 8px; font-weight:600;"
+            )
+        else:
+            label.setText(f"{title}: قطع اتصال")
+            label.setStyleSheet(
+                "color:#F06A75; background:#3B2029; border:1px solid #713543; "
+                "border-radius:8px; padding:5px 8px; font-weight:600;"
+            )
+
+    def _refresh_audio_status(self):
+        status = get_audio_device_status()
+        input_info = status["input"]
+        output_info = status["output"]
+        self._audio_input_available = bool(input_info["available"])
+        self._audio_output_available = bool(output_info["available"])
+        both_available = self._audio_input_available and self._audio_output_available
+
+        self._set_device_badge(
+            self.mic_badge, "🎤 میکروفون", self._audio_input_available,
+            input_info.get("name")
+        )
+        self._set_device_badge(
+            self.output_badge, "🔊 خروجی", self._audio_output_available,
+            output_info.get("name")
+        )
+        self._set_device_badge(
+            self.headset_badge, "🎧 هدست", both_available
+        )
+        if not both_available:
+            missing = []
+            if not self._audio_input_available:
+                missing.append("میکروفون")
+            if not self._audio_output_available:
+                missing.append("خروجی صدا")
+            self.headset_badge.setToolTip("دستگاه در دسترس نیست: " + " و ".join(missing))
+            if not self.is_conversation_active:
+                self.start_button.setEnabled(False)
+                self.audio_state.setText("برای شروع مکالمه، دستگاه صوتی را متصل یا انتخاب کنید.")
+                self.footer_status.setText("وضعیت برنامه: دستگاه صوتی در دسترس نیست")
+        else:
+            self.headset_badge.setToolTip(
+                f"ورودی: {input_info.get('name')} | خروجی: {output_info.get('name')}"
+            )
+            if not self.is_conversation_active:
+                self.start_button.setEnabled(True)
+                if self.footer_status.text().endswith("دستگاه صوتی در دسترس نیست"):
+                    self.footer_status.setText("وضعیت برنامه: آماده")
+
     def _open_audio_settings(self):
         if self.is_conversation_active:
             self.conversation_state.setText("برای آزمایش تجهیزات، ابتدا مکالمه را پایان دهید.")
@@ -216,6 +288,13 @@ class MainWindow(QMainWindow):
 
     def _start_conversation(self):
         if self.session is not None and self.session.isRunning():
+            return
+        self._refresh_audio_status()
+        if not (self._audio_input_available and self._audio_output_available):
+            self._append_message(
+                "سیستم", "میکروفون یا خروجی صوتی انتخاب‌شده متصل نیست. "
+                "هدست را وصل کنید یا تنظیمات صوتی را بررسی کنید.", "#F06A75"
+            )
             return
         self.transcript.clear()
         self._append_message("سیستم", "در حال راه‌اندازی سرویس‌های صوتی...", "#60A5FA")
@@ -283,6 +362,7 @@ class MainWindow(QMainWindow):
         self.conversation_state.setText("مکالمه پایان یافت")
         self.audio_state.setText("در انتظار شروع مکالمه")
         self.footer_status.setText("وضعیت برنامه: آماده")
+        self._refresh_audio_status()
 
     def _end_conversation(self):
         if self.session is not None:
