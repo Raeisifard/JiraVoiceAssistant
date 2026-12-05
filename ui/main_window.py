@@ -258,7 +258,7 @@ class MainWindow(QMainWindow):
             output_info.get("name")
         )
         self._set_device_badge(
-            self.headset_badge, "🎧 هدست", both_available
+            self.headset_badge, "🎧 تجهیزات صوتی", both_available
         )
         if not both_available:
             missing = []
