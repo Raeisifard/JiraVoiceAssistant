@@ -24,13 +24,6 @@ CONFIG_FILE = BASE / "data" / "settings" / "audio.json"
 
 ASR_PYTHON = BASE / ".venv" / "Scripts" / "python.exe"
 TTS_PYTHON = BASE / ".venv-tts" / "Scripts" / "python.exe"
-WORKER_SPECS = (
-    ("ASR", ASR_PYTHON, "asr_worker.py"),
-    ("LLM", ASR_PYTHON, "gemma_worker.py"),
-    ("TTS", TTS_PYTHON, "tts_worker.py"),
-)
-
-
 def read_audio_config():
     try:
         data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
