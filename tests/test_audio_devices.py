@@ -71,14 +71,13 @@ class AudioDeviceResolutionTests(unittest.TestCase):
         self.assertEqual(result[1]["name"], "Laptop Speakers")
 
     def test_saved_device_must_support_requested_direction(self):
-        config = {"output_device_name": "USB Headset", "output_hostapi_name": "Windows WASAPI"}
+        config = {"input_device_name": "Laptop Speakers", "input_hostapi_name": "MME"}
 
         result = resolve_device(
-            "output", config, self.devices, self.hostapis, (0, 0)
+            "input", config, self.devices, self.hostapis, (1, 0)
         )
 
-        self.assertIsNotNone(result)
-        self.assertEqual(result[0], 1)
+        self.assertIsNone(result)
 
 
 if __name__ == "__main__":
