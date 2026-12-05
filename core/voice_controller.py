@@ -15,7 +15,7 @@ from scipy.signal import resample_poly
 from PySide6.QtCore import QThread, Signal
 
 from core.audio_devices import resolve_audio_device
-from core.assistant_modes import handle_slash_command
+from core.assistant_modes import MODE_KEYS, handle_slash_command
 
 BASE = Path(__file__).resolve().parent.parent
 SCRIPTS = BASE / "scripts"
@@ -269,6 +269,9 @@ class VoiceSession(QThread):
                 command = handle_slash_command(user_text, self._modes) if self._modes else None
                 if command and command.handled:
                     self.command_received.emit(command.response)
+                    if command.command in MODE_KEYS:
+                        self._stop_event.set()
+                        break
                     continue
 
                 self.status_changed.emit("در حال تولید پاسخ...")
