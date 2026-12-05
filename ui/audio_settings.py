@@ -278,13 +278,21 @@ class AudioSettingsDialog(QDialog):
             self.output_combo.clear()
 
             for index, device in input_devices:
-                self.input_combo.addItem(
-                    f"{device['name']}  (#{index})", index
-                )
+                row = self.input_combo.count()
+                self.input_combo.addItem(f"{device['name']}  (#{index})", index)
+                hostapis = sd.query_hostapis()
+                hostapi_index = int(device.get("hostapi", -1))
+                hostapi_name = hostapis[hostapi_index]["name"] if 0 <= hostapi_index < len(hostapis) else None
+                self.input_combo.setItemData(row, device["name"], Qt.ItemDataRole.UserRole + 1)
+                self.input_combo.setItemData(row, hostapi_name, Qt.ItemDataRole.UserRole + 2)
             for index, device in output_devices:
-                self.output_combo.addItem(
-                    f"{device['name']}  (#{index})", index
-                )
+                row = self.output_combo.count()
+                self.output_combo.addItem(f"{device['name']}  (#{index})", index)
+                hostapis = sd.query_hostapis()
+                hostapi_index = int(device.get("hostapi", -1))
+                hostapi_name = hostapis[hostapi_index]["name"] if 0 <= hostapi_index < len(hostapis) else None
+                self.output_combo.setItemData(row, device["name"], Qt.ItemDataRole.UserRole + 1)
+                self.output_combo.setItemData(row, hostapi_name, Qt.ItemDataRole.UserRole + 2)
 
             self.input_count_label.setText(f"دستگاه ورودی: {len(input_devices)}")
             self.output_count_label.setText(f"دستگاه خروجی: {len(output_devices)}")
@@ -292,10 +300,12 @@ class AudioSettingsDialog(QDialog):
             config = self._read_config()
             self._select_saved_or_default(
                 self.input_combo, config.get("input_device"),
+                config.get("input_device_name"), config.get("input_hostapi_name"),
                 getattr(sd.default, "device", (None, None))[0]
             )
             self._select_saved_or_default(
                 self.output_combo, config.get("output_device"),
+                config.get("output_device_name"), config.get("output_hostapi_name"),
                 getattr(sd.default, "device", (None, None))[1]
             )
 
@@ -313,9 +323,16 @@ class AudioSettingsDialog(QDialog):
             self.status_label.setText(f"خطا در شناسایی دستگاه‌ها: {exc}")
 
     @staticmethod
-    def _select_saved_or_default(combo, saved, default_device):
+    def _select_saved_or_default(combo, saved, saved_name, saved_hostapi, default_device):
         if combo.count() == 0:
             return
+        if saved_name:
+            for row in range(combo.count()):
+                name = combo.itemData(row, Qt.ItemDataRole.UserRole + 1)
+                hostapi = combo.itemData(row, Qt.ItemDataRole.UserRole + 2)
+                if name == saved_name and (not saved_hostapi or hostapi == saved_hostapi):
+                    combo.setCurrentIndex(row)
+                    return
         candidates = [saved, default_device]
         for candidate in candidates:
             if candidate is None:
@@ -472,9 +489,20 @@ class AudioSettingsDialog(QDialog):
 
     def _save_config(self):
         try:
+            input_device = self._selected_device(self.input_combo, "input")
+            output_device = self._selected_device(self.output_combo, "output")
+            input_info = sd.query_devices(input_device)
+            output_info = sd.query_devices(output_device)
+            hostapis = sd.query_hostapis()
+            input_hostapi = hostapis[int(input_info["hostapi"])]["name"]
+            output_hostapi = hostapis[int(output_info["hostapi"])]["name"]
             config = {
-                "input_device": self._selected_device(self.input_combo, "input"),
-                "output_device": self._selected_device(self.output_combo, "output"),
+                "input_device": input_device,
+                "input_device_name": input_info["name"],
+                "input_hostapi_name": input_hostapi,
+                "output_device": output_device,
+                "output_device_name": output_info["name"],
+                "output_hostapi_name": output_hostapi,
                 "input_gain": self.gain_slider.value(),
                 "noise_threshold": self.threshold_slider.value(),
                 "output_volume": self.volume_slider.value()
