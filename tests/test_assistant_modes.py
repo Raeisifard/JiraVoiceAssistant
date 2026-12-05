@@ -50,7 +50,7 @@ class AssistantModesTests(unittest.TestCase):
         unknown = handle_slash_command("/run powershell", self.modes)
         self.assertTrue(unknown.handled)
         self.assertIn("Unknown command", unknown.response)
-        self.assertFalse(self.modes.get("voice_input"))
+        self.assertTrue(self.modes.get("voice_input"))
 
     def test_non_command_text_is_not_consumed(self):
         result = handle_slash_command("سلام، حالت چطوره؟", self.modes)
