@@ -193,6 +193,22 @@ class AudioSettingsDialog(QDialog):
                 font-weight: bold;
             }
             QLabel#muted { color: #91A0B5; }
+            QCheckBox {
+                color: #E7ECF5;
+                spacing: 10px;
+                padding: 4px 2px;
+            }
+            QCheckBox::indicator {
+                width: 18px;
+                height: 18px;
+                border: 1px solid #64748B;
+                border-radius: 4px;
+                background: #1B2A3D;
+            }
+            QCheckBox::indicator:checked {
+                background: #16835D;
+                border-color: #35C98A;
+            }
             QLabel#status {
                 color: #55D6A0;
                 padding: 4px 2px;

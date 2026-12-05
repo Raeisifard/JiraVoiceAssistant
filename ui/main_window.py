@@ -2,7 +2,7 @@ import html
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QEvent
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QCursor
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -100,7 +100,8 @@ class AudioEquipmentStatus(QFrame):
         return super().eventFilter(watched, event)
 
     def _collapse_if_pointer_left(self):
-        if not self.underMouse():
+        pointer = self.mapFromGlobal(QCursor.pos())
+        if not self.rect().contains(pointer):
             self.details_panel.hide()
 
 
