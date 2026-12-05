@@ -171,8 +171,6 @@ class ConversationStore:
         query = str(query or "").strip()
         if not query:
             return self.list_conversations(limit=limit)
-        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        pattern = f"%{escaped}%"
         with self._connect() as connection:
             rows = connection.execute(
                 """
@@ -180,17 +178,17 @@ class ConversationStore:
                        COUNT(m.id) AS message_count
                 FROM conversations AS c
                 LEFT JOIN messages AS m ON m.conversation_id = c.id
-                WHERE c.title LIKE ? ESCAPE '\'
+                WHERE instr(lower(c.title), lower(?)) > 0
                    OR EXISTS (
                        SELECT 1 FROM messages AS matching
                        WHERE matching.conversation_id = c.id
-                         AND matching.content LIKE ? ESCAPE '\'
+                         AND instr(lower(matching.content), lower(?)) > 0
                    )
                 GROUP BY c.id
                 ORDER BY c.updated_at DESC
                 LIMIT ?
                 """,
-                (pattern, pattern, max(1, int(limit))),
+                (query, query, max(1, int(limit))),
             ).fetchall()
         return [dict(row) for row in rows]
 
