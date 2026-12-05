@@ -7,7 +7,7 @@ from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QPushButton, QFrame, QListWidget, QListWidgetItem,
-    QTextBrowser, QProgressBar, QLineEdit
+    QTextBrowser, QProgressBar, QLineEdit, QCheckBox
 )
 
 from ui.audio_settings import AudioSettingsDialog
@@ -198,6 +198,36 @@ class MainWindow(QMainWindow):
         text_entry.addWidget(self.text_input, 1)
         text_entry.addWidget(self.send_text_button)
         layout.addLayout(text_entry)
+        mode_box = QFrame()
+        mode_box.setObjectName("modeBox")
+        mode_layout = QVBoxLayout(mode_box)
+        mode_layout.setContentsMargins(14, 10, 14, 10)
+        mode_layout.setSpacing(8)
+        mode_title = QLabel("کنترل حالت‌های دستیار")
+        mode_title.setObjectName("modeTitle")
+        mode_layout.addWidget(mode_title)
+        mode_grid = QGridLayout()
+        mode_grid.setContentsMargins(0, 0, 0, 0)
+        mode_grid.setHorizontalSpacing(24)
+        mode_grid.setVerticalSpacing(8)
+        self.mode_checks = {}
+        mode_items = [
+            ("text_input", "ورودی متنی"),
+            ("voice_input", "ورودی صوتی"),
+            ("text_output", "خروجی متنی"),
+            ("voice_output", "خروجی صوتی"),
+        ]
+        for index, (key, label) in enumerate(mode_items):
+            checkbox = QCheckBox(label)
+            checkbox.setObjectName("modeCheck")
+            checkbox.setChecked(self.modes.get(key))
+            checkbox.toggled.connect(
+                lambda checked, mode_key=key: self._on_mode_toggled(mode_key, checked)
+            )
+            self.mode_checks[key] = checkbox
+            mode_grid.addWidget(checkbox, index // 2, index % 2)
+        mode_layout.addLayout(mode_grid)
+        layout.addWidget(mode_box)
         self.mode_status = QLabel("")
         self.mode_status.setObjectName("mutedText")
         layout.addWidget(self.mode_status)
@@ -390,10 +420,29 @@ class MainWindow(QMainWindow):
             ("خروجی متن", "text_output"),
             ("خروجی صوت", "voice_output"),
         ]
+        for key, checkbox in getattr(self, "mode_checks", {}).items():
+            enabled = self.modes.get(key)
+            if checkbox.isChecked() != enabled:
+                checkbox.setChecked(enabled)
         self.mode_status.setText("حالت‌ها: " + " | ".join(
             f"{label}: {'روشن' if self.modes.get(key) else 'خاموش'}"
             for label, key in labels
         ))
+
+    def _on_mode_toggled(self, key, enabled):
+        if self.modes.get(key) == bool(enabled):
+            return
+        self.modes.set(key, enabled)
+        self._refresh_mode_status()
+        self._refresh_audio_status()
+        if self.is_conversation_active and key in {"voice_input", "voice_output"}:
+            self._append_message(
+                "سیستم",
+                "تنظیم صوتی ذخیره شد؛ برای اعمال آن، مکالمه در حال اجرا متوقف می‌شود. "
+                "پس از توقف، دوباره شروع مکالمه را انتخاب کنید.",
+                "#F5B942",
+            )
+            self._end_conversation()
 
     def _submit_text(self):
         text = self.text_input.text().strip()
@@ -407,8 +456,12 @@ class MainWindow(QMainWindow):
             self._append_message("سیستم", result.response, "#F5B942")
             self._refresh_mode_status()
             self._refresh_audio_status()
-            if result.command in {"textin", "voicein", "textout", "voiceout"} and self.is_conversation_active:
-                self._append_message("سیستم", "تنظیم حالت ذخیره شد؛ برای اعمال آن، مکالمه را پایان دهید و دوباره شروع کنید.", "#F5B942")
+            if result.command in {"voicein", "voiceout"} and self.is_conversation_active:
+                self._append_message(
+                    "سیستم",
+                    "تنظیم صوتی ذخیره شد؛ برای اعمال آن، مکالمه را پایان دهید و دوباره شروع کنید.",
+                    "#F5B942",
+                )
                 self._end_conversation()
             return
 

@@ -263,7 +263,7 @@ class VoiceSession(QThread):
                 if command and command.handled:
                     self.command_text_received.emit(user_text)
                     self.command_received.emit(command.response)
-                    if command.command in MODE_KEYS:
+                    if command.command in {"voicein", "voiceout"}:
                         self._stop_event.set()
                         break
                     continue

@@ -63,3 +63,33 @@ QSlider::handle:horizontal { width: 16px; margin: -5px 0; border-radius: 8px; ba
 QToolTip { color: #FFFFFF; background-color: #26364D; border: 1px solid #64748B; padding: 5px; }
 QScrollBar:vertical { background: #111827; width: 10px; }
 QScrollBar::handle:vertical { background: #475569; min-height: 25px; border-radius: 5px; }
+
+/* Assistant mode controls */
+QFrame#modeBox {
+    background-color: #142033;
+    border: 1px solid #344B68;
+    border-radius: 9px;
+}
+QLabel#modeTitle {
+    color: #DCE7F5;
+    font-weight: 700;
+}
+QCheckBox#modeCheck {
+    color: #E8EEF7;
+    spacing: 8px;
+    padding: 3px 2px;
+}
+QCheckBox#modeCheck::indicator {
+    width: 17px;
+    height: 17px;
+    border: 1px solid #64748B;
+    border-radius: 4px;
+    background-color: #1E293B;
+}
+QCheckBox#modeCheck::indicator:checked {
+    background-color: #16835D;
+    border: 1px solid #35C98A;
+}
+QCheckBox#modeCheck::indicator:hover {
+    border-color: #60A5FA;
+}
