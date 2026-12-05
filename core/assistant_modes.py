@@ -17,10 +17,10 @@ MODE_KEYS = {
 }
 
 MODE_LABELS = {
-    "text_input": "Text input",
-    "voice_input": "Voice input",
-    "text_output": "Text output",
-    "voice_output": "Voice output",
+    "text_input": "ورودی متن",
+    "voice_input": "ورودی صوت",
+    "text_output": "خروجی متن",
+    "voice_output": "خروجی صوت",
 }
 
 DEFAULT_MODES = {
@@ -31,13 +31,14 @@ DEFAULT_MODES = {
 }
 
 HELP_TEXT = (
-    "Available commands:\n"
-    "/textin on|off   Enable or disable typed input\n"
-    "/voicein on|off  Enable or disable microphone input\n"
-    "/textout on|off  Enable or disable displayed text replies\n"
-    "/voiceout on|off Enable or disable spoken replies\n"
-    "/status          Show current modes\n"
-    "/help            Show this help"
+    "فرمان‌های قابل استفاده:\n"
+    "/textin on|off   فعال یا غیرفعال کردن ورودی متنی\n"
+    "/voicein on|off  فعال یا غیرفعال کردن ورودی صوتی\n"
+    "/textout on|off  فعال یا غیرفعال کردن نمایش پاسخ متنی\n"
+    "/voiceout on|off فعال یا غیرفعال کردن پاسخ صوتی\n"
+    "/status          نمایش وضعیت حالت‌ها\n"
+    "/help            نمایش این راهنما\\n"
+    "در صورت حذف on یا off، وضعیت قابلیت تغییر می‌کند."
 )
 
 
@@ -111,9 +112,9 @@ def handle_slash_command(text: str, modes: AssistantModes) -> CommandResult:
 
     key = MODE_KEYS.get(name)
     if key is None:
-        return CommandResult(True, "Unknown command. Type /help to see available commands.", name)
+        return CommandResult(True, "فرمان شناخته‌شده نیست. برای راهنما /help را وارد کنید.", name)
     if len(args) > 1:
-        return CommandResult(True, f"Usage: /{name} on|off", name)
+        return CommandResult(True, f"روش استفاده: /{name} on|off", name)
 
     if not args:
         enabled = modes.toggle(key)
@@ -123,5 +124,5 @@ def handle_slash_command(text: str, modes: AssistantModes) -> CommandResult:
             return CommandResult(True, f"Usage: /{name} on|off", name)
         modes.set(key, enabled)
 
-    state = "enabled" if enabled else "disabled"
+    state = "فعال شد" if enabled else "غیرفعال شد"
     return CommandResult(True, f"{MODE_LABELS[key]} {state}.", name)
